@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>重录语料训练工作台</title>
+<style>
+  :root {
+    --bg: #0f141b; --panel: #171e28; --line: #243042; --text: #dce4ee;
+    --muted: #8595a8; --accent: #4f9cff; --ok: #37c978; --warn: #e8a33d;
+    --bad: #e5534b; --dup: #6b7787;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.5 -apple-system, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 16px; margin: 0; }
+  button { background: var(--panel); color: var(--text); border: 1px solid
+    var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent);
+    color: #08111f; font-weight: 600; }
+  main { padding: 16px 20px; display: grid; gap: 16px; }
+  .cards { display: flex; gap: 12px; flex-wrap: wrap; }
+  .card { background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 16px; min-width: 110px; }
+  .card .n { font-size: 22px; font-weight: 700; }
+  .card .l { color: var(--muted); font-size: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; overflow: hidden; }
+  .panel h2 { font-size: 13px; margin: 0; padding: 10px 14px;
+    border-bottom: 1px solid var(--line); color: var(--muted);
+    display: flex; justify-content: space-between; align-items: center; }
+  .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line);
+    text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tr.duplicate { opacity: .62; }
+  tr.applied { box-shadow: inset 3px 0 0 var(--ok); }
+  tr.duplicate { box-shadow: inset 3px 0 0 var(--dup); }
+  .badge { padding: 1px 7px; border-radius: 10px; font-size: 11px; }
+  .badge.base { background: #1e2c3f; color: var(--accent); }
+  .badge.retake { background: #2c2416; color: var(--warn); }
+  .badge.duplicate { background: #262a30; color: var(--dup); }
+  .badge.ok { background: #13301f; color: var(--ok); }
+  .badge.idle { background: #222831; color: var(--muted); }
+  canvas.wave { background: #0b1017; border-radius: 4px; display: block; }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
+    padding: 14px; }
+  .cmp .box { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .delta { font-size: 18px; font-weight: 700; }
+  .delta.good { color: var(--ok); }
+  audio { height: 26px; }
+  .rounds-wrap { max-height: 240px; overflow: auto; }
+  .legend { color: var(--muted); font-size: 12px; display: flex; gap: 14px;
+    padding: 8px 14px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    margin-right: 5px; }
+  code { color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>重录语料训练工作台</h1>
+  <div class="toolbar">
+    <button onclick="loadScenario('normal')">正常收件</button>
+    <button onclick="loadScenario('late')">迟到重送</button>
+    <button class="primary" onclick="dispatchAccepted()">全部已收录批次 → 双进程</button>
+    <button onclick="refresh()">刷新</button>
+  </div>
+</header>
+<main>
+  <section class="cards" id="cards"></section>
+
+  <section class="panel">
+    <h2><span>两场收件对比（正常 vs 迟到重送）</span><span id="cmp-status"></span></h2>
+    <div class="cmp" id="compare"></div>
+  </section>
+
+  <section class="panel">
+    <h2><span>采集号与录音（点击试听同人同词的不同录制）</span></h2>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--ok)"></i>实际参与模型更新</span>
+      <span><i class="dot" style="background:var(--dup)"></i>重复采集号/重复内容，未参与</span>
+      <span><i class="dot" style="background:var(--warn)"></i>合法重录（同人同词新录制）</span>
+    </div>
+    <div style="overflow:auto">
+      <table>
+        <thead><tr>
+          <th>录音</th><th>采集号</th><th>说话人</th><th>词</th><th>条数</th>
+          <th>类型</th><th>波形</th><th>试听</th><th>参与状态</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2><span>训练轮次（双进程）与最久等候</span>
+      <span id="wait-budget"></span></h2>
+    <div class="rounds-wrap">
+      <table>
+        <thead><tr><th>进程</th><th>轮次</th><th>生效样本</th><th>去重跳过</th>
+          <th>本轮处理(s)</th><th>ack 等候(s)</th><th>留出集分数</th></tr></thead>
+        <tbody id="rounds"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+async function post(path, body) {
+  return api(path, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body || {})});
+}
+
+function drawWave(canvas, peaks, applied, duplicate) {
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  const color = duplicate ? "#6b7787" : (applied ? "#37c978" : "#4f9cff");
+  ctx.strokeStyle = color; ctx.lineWidth = 1;
+  const step = w / peaks.length;
+  ctx.beginPath();
+  peaks.forEach((p, i) => {
+    const x = i * step;
+    const amp = Math.max(1, p * (h / 2 - 2));
+    ctx.moveTo(x, h / 2 - amp); ctx.lineTo(x, h / 2 + amp);
+  });
+  ctx.stroke();
+}
+
+function statusBadge(r) {
+  if (r.duplicate)
+    return `<span class="badge duplicate">重复${r.duplicate_of ? " → " + r.duplicate_of : ""}</span>`;
+  if (r.applied)
+    return `<span class="badge ok">进程${r.process_id} · 轮${r.round_no} 更新</span>`;
+  return `<span class="badge idle">待派发</span>`;
+}
+
+async function refresh() {
+  const [summary, recs, rounds, cmp] = await Promise.all([
+    api("/api/summary"), api("/api/recordings"),
+    api("/api/rounds"), api("/api/compare")]);
+
+  $("cards").innerHTML = [
+    ["送达", summary.delivered], ["有效样本", summary.accepted],
+    ["重复件", summary.duplicates],
+    ["合法重录", (summary.manifest.retakes)],
+    ["基础采集", summary.manifest.base],
+  ].map(([l, n]) => `<div class="card"><div class="n">${n}</div>
+    <div class="l">${l}</div></div>`).join("");
+
+  // Group takes sharing a collection id so the user can audition the same
+  // speaker/word across its different recordings.
+  const groups = {};
+  recs.forEach(r => (groups[r.collection_id] ??= []).push(r));
+  const ordered = Object.keys(groups).sort().flatMap(cid => {
+    const takes = groups[cid].sort((a, b) => a.take_no - b.take_no);
+    return takes.map((r, i) => ({...r, group_size: takes.length, group_first: i === 0}));
+  });
+  $("rows").innerHTML = ordered.map(r => `
+    <tr class="${r.duplicate ? "duplicate" : r.applied ? "applied" : ""}">
+      <td><code>${r.rec_id}</code></td>
+      <td>${r.group_first ? r.collection_id +
+        (r.group_size > 1 ? ` <span class="badge retake">×${r.group_size}</span>` : "") : ""}</td>
+      <td>${r.group_first ? r.speaker : ""}</td>
+      <td>${r.group_first ? r.word : ""}</td>
+      <td>${r.take_no}</td>
+      <td><span class="badge ${r.kind}">${
+        {base:"基础", retake:"重录", duplicate:"重复"}[r.kind]}</span></td>
+      <td><canvas class="wave" width="140" height="34" data-id="${r.rec_id}"></canvas></td>
+      <td><audio controls preload="none" src="/api/audio/${r.rec_id}"></audio></td>
+      <td>${statusBadge(r)}</td>
+    </tr>`).join("");
+  recs.forEach(r => {
+    const cv = document.querySelector(`canvas[data-id="${r.rec_id}"]`);
+    drawWave(cv, r.peaks, r.applied, r.duplicate);
+  });
+
+  $("rounds").innerHTML = rounds.map(x => `<tr>
+    <td>进程 ${x.process_id}</td><td>${x.round_no}</td>
+    <td>${x.applied_count}</td><td>${x.skipped}</td>
+    <td>${x.round_seconds.toFixed(4)}</td>
+    <td>${x.ack_wait_seconds.toFixed(4)}</td>
+    <td>${isNaN(x.holdout_score) ? "—" : x.holdout_score.toFixed(5)}</td>
+  </tr>`).join("");
+  const waits = rounds.map(x => x.ack_wait_seconds);
+  $("wait-budget").innerHTML = waits.length
+    ? `最久等候 <b style="color:${Math.max(...waits) < 1 ? "var(--ok)" : "var(--bad)"}">
+       ${Math.max(...waits).toFixed(4)}s</b>（预算 &lt; 1s）` : "";
+
+  const goodDelta = cmp.score_delta < 0.0002;
+  $("cmp-status").innerHTML =
+    `<span class="delta ${goodDelta ? "good" : ""}">Δ = ${cmp.score_delta.toExponential(2)}</span>`;
+  $("compare").innerHTML = ["normal", "late_resend"].map(k => {
+    const c = cmp[k];
+    return `<div class="box"><b>${k === "normal" ? "正常收件" : "迟到重送"}</b>
+      <table>
+        <tr><td>送达条数</td><td>${c.delivered}</td></tr>
+        <tr><td>有效样本</td><td><b>${c.accepted}</b></td></tr>
+        <tr><td>重复件</td><td>${c.duplicates}</td></tr>
+        <tr><td>训练/留出</td><td>${c.train_size} / ${c.holdout_size}</td></tr>
+        <tr><td>留出集分数(NLL)</td><td>${c.holdout_score.toFixed(6)}</td></tr>
+      </table></div>`;
+  }).join("") + `<div style="grid-column:1/3;color:var(--muted)">
+    有效样本键集合一致：<b style="color:${cmp.same_accepted_keys ? "var(--ok)" : "var(--bad)"}">
+    ${cmp.same_accepted_keys}</b>；分数差阈值 0.0002，实际 ${cmp.score_delta.toExponential(2)}</div>`;
+}
+
+async function loadScenario(name) {
+  await post("/api/load/" + name);
+  await refresh();
+}
+async function dispatchAccepted() {
+  await post("/api/dispatch-accepted", {batch_size: 30});
+  await new Promise(r => setTimeout(r, 400));
+  await refresh();
+}
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

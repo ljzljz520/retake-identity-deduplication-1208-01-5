@@ -1,0 +1,27 @@
+{
+  "duration_s": 360.01795366499573,
+  "total_recordings": 10800,
+  "effective_rate_per_s": 29.998503935861006,
+  "target_rate_per_s": 30,
+  "rounds_total": 720,
+  "max_ack_wait_s": 0.1189394579268992,
+  "mean_ack_wait_s": 0.010938772174025264,
+  "max_round_s": 0.026180207962170243,
+  "per_process": {
+    "process_0": {
+      "rounds": 360,
+      "max_ack_wait_s": 0.1189394579268992,
+      "mean_ack_wait_s": 0.018875642840672904,
+      "max_round_s": 0.026180207962170243,
+      "mean_round_s": 0.0015768404070210333
+    },
+    "process_1": {
+      "rounds": 360,
+      "max_ack_wait_s": 0.038400416960939765,
+      "mean_ack_wait_s": 0.0030019015073776247,
+      "max_round_s": 0.01982541603501886,
+      "mean_round_s": 0.0014212846849760454
+    }
+  },
+  "meets_wait_budget": true
+}
