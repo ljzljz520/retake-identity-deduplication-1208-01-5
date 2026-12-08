@@ -1,0 +1,32 @@
+{
+  "students": 50,
+  "wall_seconds": 0.32234470802359283,
+  "submission": {
+    "requests": 50,
+    "max_ms": 41.68637504335493,
+    "p95_ms": 35.234909906284884
+  },
+  "correct_review": {
+    "requests": 300,
+    "max_ms": 39.86862499732524,
+    "mean_ms": 29.061510055713978,
+    "p95_ms": 36.10384649946354,
+    "budget_ms": 230.0,
+    "meets_budget": true
+  },
+  "material": {
+    "max_ms": 38.84283406659961,
+    "p95_ms": 36.60898573580198
+  },
+  "per_student_worst_ms": 39.86862499732524,
+  "gradebook": {
+    "students_graded": 50,
+    "submission_attempts": 100,
+    "repeat_attempts": 50,
+    "mean_score": 1.0,
+    "mean_correct": 6.0,
+    "papers_generated": 60
+  },
+  "grades_equal_students": true,
+  "no_repeat_inflation": true
+}

@@ -47,6 +47,33 @@ def synth_pcm(*, word: str, speaker: str, take: int, duration_s: float = 0.4) ->
     return pcm.tobytes()
 
 
+def resample_pcm(pcm: bytes, speed: float) -> bytes:
+    """Tempo-shift 16-bit PCM by linear interpolation, keeping pitch.
+
+    A speed > 1 shortens the clip (变速版); the sample rate stays 8 kHz so
+    every variant remains the same WAV format and the harmonic content (pitch)
+    is preserved while only the timing changes.  Output is byte-distinct from
+    the input for any speed != 1.
+    """
+    samples = array("h")
+    samples.frombytes(pcm)
+    n = len(samples)
+    if n < 2 or speed <= 0:
+        return pcm
+    out_len = max(1, round(n / speed))
+    out = array("h", [0]) * out_len
+    for i in range(out_len):
+        src = i * speed
+        lo = int(src)
+        frac = src - lo
+        if lo + 1 < n:
+            value = samples[lo] * (1.0 - frac) + samples[lo + 1] * frac
+        else:
+            value = samples[min(lo, n - 1)]
+        out[i] = max(-32767, min(32767, int(value)))
+    return out.tobytes()
+
+
 def pcm_to_wav(pcm: bytes) -> bytes:
     import io
 

@@ -108,6 +108,23 @@
       </table>
     </div>
   </section>
+
+  <section class="panel">
+    <h2><span>盲听出题与交卷回听（同源：原版 / 变速版 / 重录版）</span>
+      <span id="exam-status"></span></h2>
+    <div style="padding:14px">
+      <div class="toolbar" style="margin-bottom:12px">
+        <label style="color:var(--muted)">学生
+          <select id="exam-student"></select></label>
+        <button class="primary" onclick="loadExamPaper()">打开试卷</button>
+        <button onclick="submitExam()">交卷</button>
+        <span style="color:var(--muted)">交卷前仅听前材料与盲听题可播放；交卷后只解锁本人答过的原音。</span>
+      </div>
+      <div id="exam-demos" style="margin-bottom:12px"></div>
+      <div id="exam-questions"></div>
+      <div id="exam-review"></div>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -226,6 +243,78 @@ async function dispatchAccepted() {
   await new Promise(r => setTimeout(r, 400));
   await refresh();
 }
+
+// ----------------------------------------------------------- blind exam
+let examRoster = null;
+let examPaper = null;
+
+async function initExam() {
+  const roster = await api("/api/exam/roster");
+  examRoster = roster;
+  const sel = $("exam-student");
+  sel.innerHTML = Object.values(roster.classes).flat().map(m =>
+    `<option value="${m.student_id}" data-paper="${m.paper_id}">
+      ${m.student_id}（${m.paper_id}）</option>`).join("");
+}
+
+function currentMember() {
+  const sel = $("exam-student");
+  const opt = sel.selectedOptions[0];
+  return {student_id: sel.value, paper_id: opt.dataset.paper};
+}
+
+async function loadExamPaper() {
+  const {paper_id} = currentMember();
+  examPaper = await api("/api/exam/paper/" + paper_id);
+  $("exam-status").textContent = paper_id;
+  $("exam-demos").innerHTML =
+    `<div style="color:var(--muted);margin-bottom:6px">听前材料（已避开本题所有同源示范）</div>` +
+    examPaper.demo_rec_ids.map(rid =>
+      `<audio controls preload="none" style="margin-right:8px"
+        src="/api/exam/material/${paper_id}/${rid}"></audio>`).join("");
+  $("exam-questions").innerHTML = examPaper.questions.map((q, qi) => `
+    <div style="border:1px solid var(--line);border-radius:8px;padding:10px;
+      margin-bottom:10px">
+      <div style="margin-bottom:6px">第 ${qi + 1} 题 · 盲听
+        <code>${q.heard_rec_id}</code>
+        <audio controls preload="none"
+          src="/api/exam/material/${paper_id}/${q.heard_rec_id}"></audio>
+      </div>
+      <div>${q.options.map(o => `
+        <label style="margin-right:14px">
+          <input type="radio" name="${q.question_id}" value="${o.option_id}">
+          ${o.word}
+          <audio controls preload="none" style="height:22px;vertical-align:middle"
+            src="/api/exam/material/${paper_id}/${o.rec_id}"></audio>
+        </label>`).join("")}</div>
+    </div>`).join("");
+  $("exam-review").innerHTML = "";
+}
+
+async function submitExam() {
+  if (!examPaper) return;
+  const {student_id, paper_id} = currentMember();
+  const answers = {};
+  examPaper.questions.forEach(q => {
+    const picked = document.querySelector(
+      `input[name="${q.question_id}"]:checked`);
+    if (picked) answers[q.question_id] = picked.value;
+  });
+  const receipt = await post("/api/exam/submit",
+    {student_id, paper_id, answers});
+  $("exam-status").innerHTML =
+    `得分 <b style="color:var(--ok)">${receipt.correct}/${receipt.total}</b>` +
+    (receipt.duplicate ? `（第 ${receipt.attempts} 次交卷，成绩不重复计算）` : "");
+  const unlocked = await api("/api/exam/unlocked/" + student_id);
+  $("exam-review").innerHTML =
+    `<div style="color:var(--muted);margin:8px 0 6px">交卷回听：仅本人答过题目的原版原音</div>` +
+    unlocked.rec_ids.map(rid =>
+      `<audio controls preload="none" style="margin-right:8px"
+        src="/api/exam/review/${rid}?student=${encodeURIComponent(student_id)}"></audio>`
+    ).join("");
+}
+
+initExam();
 refresh();
 setInterval(refresh, 3000);
 </script>
